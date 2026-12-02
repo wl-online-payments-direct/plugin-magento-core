@@ -15,7 +15,9 @@ interface PaymentProductsDetailsInterface
     public const MASTER_CARD_PRODUCT_ID = 3;
     public const UNION_PAY_INT_ID = 56;
     public const MAESTRO_PRODUCT_ID = 117;
+    public const DANKORT_PRODUCT_ID = 123;
     public const JCB_PRODUCT_ID = 125;
+    public const DISCOVER_PRODUCT_ID = 128;
     public const CARTE_BANCAIRE_PRODUCT_ID = 130;
     public const DINNERS_CLUB_PRODUCT_ID = 132;
     public const APPLE_PAY_PRODUCT_ID = 302;
@@ -45,11 +47,13 @@ interface PaymentProductsDetailsInterface
     public const EPS_PRODUCT_ID = 5406;
     public const TWINT_PRODUCT_ID = 5407;
     public const BANK_TRANSFER_PRODUCT_ID = 5408;
+    public const IN3_PRODUCT_ID = 5410;
     public const MULTIBANCO_PRODUCT_ID = 5500;
     public const ONEY_BRANDED_GIFT_CARD_PRODUCT_ID = 5600;
     public const INTERSOLVE_PRODUCT_ID = 5700;
     public const INTERSOLVE_AKTIESPORT_E_GIFTCARD_PRODUCT_ID = 5701;
     public const INTERSOLVE_AKTIESPORT_PRODUCT_ID = 5702;
+    public const MB_WAY_PRODUCT_ID = 5908;
     public const PLEDG_PRODUCT_ID = 5300;
     public const LINXO_CONNECT_PRODUCT_ID = 5003;
 
@@ -85,9 +89,17 @@ interface PaymentProductsDetailsInterface
             'group' => self::PAYMENT_GROUP_CARD,
             'label' => 'Union Pay International'
         ],
+        self::DANKORT_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_CARD,
+            'label' => 'Dankort'
+        ],
         self::JCB_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_CARD,
             'label' => 'JCB'
+        ],
+        self::DISCOVER_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_CARD,
+            'label' => 'Discover'
         ],
         self::CARTE_BANCAIRE_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_CARD,
@@ -225,6 +237,10 @@ interface PaymentProductsDetailsInterface
             'group' => self::PAYMENT_GROUP_REALTIME_BANKING,
             'label' => 'Bank Transfer by Worldline'
         ],
+        self::IN3_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_INSTALMENT,
+            'label' => 'in3'
+        ],
         self::PLEDG_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_INSTALMENT,
             'label' => 'Sofinco'
@@ -232,6 +248,10 @@ interface PaymentProductsDetailsInterface
         self::LINXO_CONNECT_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_REALTIME_BANKING,
             'label' => 'Linxo Connect'
+        ],
+        self::MB_WAY_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_E_WALLET,
+            'label' => 'MB Way'
         ]
     ];
 }

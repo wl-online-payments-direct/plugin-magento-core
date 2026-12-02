@@ -76,6 +76,12 @@ or install them from the GitHub:
 
 ### Change log:
 
+### 2.62.0
+- Added: MB Way payment method
+- Added: in3 payment method
+- Added: Dankort payment method
+- Added: Discover payment method
+
 ### 2.61.0
 - Added: PostFinance Pay payment method
 
