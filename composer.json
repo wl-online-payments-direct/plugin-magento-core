@@ -1,17 +1,17 @@
 {
     "name": "worldline/module-magento-payment-core",
-    "description": "Worldline Online Payments",
+    "description": "Worldline GoPay",
     "require": {
         "php": ">=7.3",
         "ext-json": "*",
         "wl-online-payments-direct/sdk-php": "8.3"
     },
     "type": "magento2-module",
-    "version": "2.62.0",
+    "version": "2.63.0",
     "license": ["MIT"],
     "authors": [
         {
-            "name": "Worldline Online Payments",
+            "name": "Worldline GoPay",
             "homepage": "https://worldline.com/"
         }
     ],

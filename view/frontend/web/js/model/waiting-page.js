@@ -65,6 +65,11 @@ define([
                 }
             })
             .done(function(result) {
+                if (result.redirectUrl) {
+                    window.location.replace(result.redirectUrl);
+                    return;
+                }
+
                 if (result.error) {
                     window.location.replace(self.pendingPageUrl);
                     return;

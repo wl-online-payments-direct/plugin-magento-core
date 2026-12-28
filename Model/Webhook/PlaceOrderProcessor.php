@@ -23,6 +23,7 @@ use Worldline\PaymentCore\Api\Webhook\PlaceOrderManagerInterface;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Sales\Api\OrderRepositoryInterface;
 use Worldline\PaymentCore\Model\OrderState\OrderStateHelper;
+use Worldline\PaymentCore\Model\Transaction\TransactionStatusInterface;
 
 /**
  * Identify if a webhook can trigger the order placement process, place an order and save payment information
@@ -322,11 +323,32 @@ class PlaceOrderProcessor implements ProcessorInterface
     {
         $paymentProductId = $this->getPaymentProductId($event);
 
+        if ($this->isAuthorizedCvcoPayment($event, $paymentProductId)) {
+            return true;
+        }
+
         if ($this->isVoucherProduct($paymentProductId)) {
             return $this->hasEqualAmounts($event);
         }
 
         return true;
+    }
+
+    private function isAuthorizedCvcoPayment(WebhooksEvent $event, ?int $paymentProductId): bool
+    {
+        if ($paymentProductId !== PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_PRODUCT_ID) {
+            return false;
+        }
+
+        $payment = $event->getPayment();
+        if (!$payment || !$payment->getStatusOutput() || !$payment->getPaymentOutput()) {
+            return false;
+        }
+
+        $acquiredAmount = $payment->getPaymentOutput()->getAcquiredAmount();
+
+        return (int)$payment->getStatusOutput()->getStatusCode() === TransactionStatusInterface::PENDING_CAPTURE_CODE
+            && (!$acquiredAmount || !$acquiredAmount->getAmount());
     }
 
     /**
@@ -397,7 +419,8 @@ class PlaceOrderProcessor implements ProcessorInterface
     {
         return in_array($paymentProductId, [
             PaymentProductsDetailsInterface::MEALVOUCHERS_PRODUCT_ID,
-            PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_PRODUCT_ID
+            PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_PRODUCT_ID,
+            PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_LEGACY_PRODUCT_ID
         ], true);
     }
 

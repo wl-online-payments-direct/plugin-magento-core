@@ -35,7 +35,7 @@ class Payments extends Field
         $worldLineConfigSectionUrl =
             $this->urlBuilder->getUrl('adminhtml/system_config/edit/section/worldline_general');
         $html = '<div class="worldline-payment__row"><div>';
-        $html .= __('Worldline Online Payments configuration is located under the dedicated configuration section.');
+        $html .= __('Worldline GoPay configuration is located under the dedicated configuration section.');
         $html .= ' ';
         $html .= __('Please, <a href="%1">click here</a> to proceed.', $worldLineConfigSectionUrl);
         $html .= '</div></div>';

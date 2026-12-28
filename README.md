@@ -1,4 +1,4 @@
-# Worldline Online Payments
+# Worldline GoPay
 
 **Payment methods**
 
@@ -73,8 +73,14 @@ or install them from the GitHub:
 - only [hosted checkout](https://github.com/wl-online-payments-direct/plugin-magento-hostedcheckout)
 - [redirect payments (single payment buttons)](https://github.com/wl-online-payments-direct/plugin-magento-redirect-payments)
 
-
 ### Change log:
+
+### 2.63.0
+- Added: BLIK payment method
+- Changed: Update the Chèque Vacances Connect payment method and its management
+- Changed: Add split between Oney 3x4x and Oney3x & Oney4x
+- Changed: Rebrand module labels and descriptions
+- Fixed: Update FR translations
 
 ### 2.62.0
 - Added: MB Way payment method

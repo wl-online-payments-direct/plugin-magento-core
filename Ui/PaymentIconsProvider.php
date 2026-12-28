@@ -9,6 +9,7 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\View\Asset\File;
 use Magento\Framework\View\Asset\Repository;
 use Magento\Framework\View\Asset\Source as AssetSource;
+use Worldline\PaymentCore\Api\Data\PaymentProductsDetailsInterface;
 use Worldline\PaymentCore\Api\Ui\PaymentIconsProviderInterface;
 
 class PaymentIconsProvider implements PaymentIconsProviderInterface
@@ -55,7 +56,16 @@ class PaymentIconsProvider implements PaymentIconsProviderInterface
 
     public function getIconById(?int $id, int $storeId): array
     {
-        return $this->getIcons($storeId)[$id] ?? [];
+        $icons = $this->getIcons($storeId);
+        if (!isset($icons[$id]) && isset(PaymentProductsDetailsInterface::LEGACY_PAYMENT_PRODUCTS[$id])) {
+            $this->generateIconById(
+                $id,
+                $storeId,
+                ['label' => PaymentProductsDetailsInterface::LEGACY_PAYMENT_PRODUCTS[$id]['label']]
+            );
+        }
+
+        return $this->icons[$id] ?? [];
     }
 
     public function getIcons(int $storeId): array

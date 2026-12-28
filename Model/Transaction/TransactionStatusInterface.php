@@ -25,6 +25,11 @@ interface TransactionStatusInterface
     public const AUTHORISATION_DECLINED = 2;
     public const AUTHORISED_AND_CANCELLED = 6;
     public const PAYMENT_REFUSED = 93;
+    public const FAILED_PAYMENT_CODES = [
+        self::CANCELLED_BY_CUSTOMER,
+        self::AUTHORISATION_DECLINED,
+        self::PAYMENT_REFUSED,
+    ];
 
     // Waiting payment statuses
     public const WAITING_AUTHENTICATION = 46;

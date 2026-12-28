@@ -14,6 +14,7 @@ use Magento\Framework\Exception\MailException;
 use Magento\Framework\Phrase;
 use Psr\Log\LoggerInterface;
 use Worldline\PaymentCore\Api\PendingOrderManagerInterface;
+use Worldline\PaymentCore\Model\Order\AbandonedPaymentQuoteRestorer;
 use Worldline\PaymentCore\Model\Order\FailedOrderCreationNotification;
 
 class PendingOrder extends Action implements HttpPostActionInterface
@@ -38,18 +39,22 @@ class PendingOrder extends Action implements HttpPostActionInterface
      */
     private $checkoutSession;
 
+    private $abandonedPaymentQuoteRestorer;
+
     public function __construct(
         Context $context,
         LoggerInterface $logger,
         PendingOrderManagerInterface $pendingOrderManager,
         FailedOrderCreationNotification $failedOrderCreationNotification,
-        Session $checkoutSession
+        Session $checkoutSession,
+        AbandonedPaymentQuoteRestorer $abandonedPaymentQuoteRestorer
     ) {
         parent::__construct($context);
         $this->logger = $logger;
         $this->pendingOrderManager = $pendingOrderManager;
         $this->failedOrderCreationNotification = $failedOrderCreationNotification;
         $this->checkoutSession = $checkoutSession;
+        $this->abandonedPaymentQuoteRestorer = $abandonedPaymentQuoteRestorer;
     }
 
     public function execute(): ResultInterface
@@ -67,6 +72,15 @@ class PendingOrder extends Action implements HttpPostActionInterface
 
         try {
             $param['status'] = $this->pendingOrderManager->processPendingOrder($incrementId);
+            if ($param['status'] === true && $this->abandonedPaymentQuoteRestorer->restoreIfAbandoned($incrementId)) {
+                $this->messageManager->addErrorMessage(__('Your payment was not completed. Please try again.'));
+
+                return $result->setData([
+                    'status' => false,
+                    'redirectUrl' => $this->_url->getUrl('checkout/cart'),
+                ]);
+            }
+
             if ($param['status'] === false) {
                 $this->processException($incrementId, __('Sorry, but something went wrong'));
             }

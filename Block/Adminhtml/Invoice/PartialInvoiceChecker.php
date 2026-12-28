@@ -58,15 +58,9 @@ class PartialInvoiceChecker extends Template
         $order = $this->orderRepository->get($orderId);
 
         $payment = $this->wlPaymentRepository->get($order->getIncrementId());
-        $payProductLabel = PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[
-        $payment->getPaymentProductId()
-        ]['label'];
-
-        $twintLabel = PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[
-        PaymentProductsDetailsInterface::TWINT_PRODUCT_ID
-        ]['label'];
-
-        if ($payProductLabel == $twintLabel && (int)$order->getTotalQtyOrdered() > array_sum($invoiceItems)) {
+        if ((int)$payment->getPaymentProductId() === PaymentProductsDetailsInterface::TWINT_PRODUCT_ID
+            && (int)$order->getTotalQtyOrdered() > array_sum($invoiceItems)
+        ) {
             return true;
         }
 

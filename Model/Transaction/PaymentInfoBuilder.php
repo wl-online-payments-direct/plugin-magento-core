@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Worldline\PaymentCore\Model\Transaction;
 
 use Magento\Sales\Api\Data\OrderInterface;
-use OnlinePayments\Sdk\Domain\PaymentResponse;
 use Worldline\PaymentCore\Api\AmountFormatterInterface;
 use Worldline\PaymentCore\Api\Data\PaymentInfoInterface;
 use Worldline\PaymentCore\Api\Data\PaymentInfoInterfaceFactory;
@@ -66,48 +65,6 @@ class PaymentInfoBuilder
     }
 
     /**
-     * @param PaymentResponse $paymentResponse
-     * @param int $splitPaymentAmount
-     *
-     * @return PaymentInfoInterface
-     */
-    public function buildSplitTransaction(
-        PaymentResponse $paymentResponse,
-        int $splitPaymentAmount
-    ): PaymentInfoInterface {
-        /** @var PaymentInfoInterface $paymentInfo */
-        $paymentInfo = $this->paymentInfoFactory->create();
-
-        $paymentInfo->setStatus($paymentResponse->getStatus());
-        $paymentInfo->setStatusCode($paymentResponse->getStatusOutput()->getStatusCode());
-        $paymentInfo->setLastTransactionNumber($paymentResponse->getId());
-
-        $paymentProductId =
-            $paymentResponse->getPaymentOutput()->getRedirectPaymentMethodSpecificOutput()->getPaymentProductId();
-        $acquiredAmount = $paymentResponse->getPaymentOutput()->getAcquiredAmount();
-        $currency = $acquiredAmount
-            ? $acquiredAmount->getCurrencyCode()
-            : $paymentResponse->getPaymentOutput()->getAmountOfMoney()->getCurrencyCode();
-
-        $paymentInfo->setAuthorizedAmount(
-            $this->formatAmount(
-                (int) $splitPaymentAmount,
-                (string) $currency
-            )
-        );
-        $paymentInfo->setFraudResult((string)$paymentResponse->getPaymentOutput()->
-        getRedirectPaymentMethodSpecificOutput()->getFraudResults()->getFraudServiceResult());
-        $paymentInfo->setCardLastNumbers('');
-        $paymentInfo->setPaymentProductId((int) $paymentProductId);
-        $paymentInfo->setCurrency((string) $currency);
-        $paymentInfo->setPaymentMethod(
-            PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$paymentProductId]['group'] ?? ''
-        );
-
-        return $paymentInfo;
-    }
-
-    /**
      * @param OrderInterface $order
      *
      * @return string|null
@@ -118,17 +75,6 @@ class PaymentInfoBuilder
         $payment = $this->paymentRepository->get($incrementId);
 
         return $payment->getPaymentId();
-    }
-
-    /**
-     * @param int $splitPaymentAmount
-     * @param string $currency
-     *
-     * @return float
-     */
-    public function getFormattedSplitPaymentAmount(int $splitPaymentAmount, string $currency): float
-    {
-        return $this->formatAmount($splitPaymentAmount, $currency);
     }
 
     private function setPaymentInfo(
@@ -143,7 +89,9 @@ class PaymentInfoBuilder
         $paymentInfo->setPaymentProductId((int) $payment->getPaymentProductId());
         $paymentInfo->setCurrency((string)$payment->getCurrency());
         $paymentInfo->setPaymentMethod(
-            PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$payment->getPaymentProductId()]['group'] ?? ''
+            (PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$payment->getPaymentProductId()]
+                ?? PaymentProductsDetailsInterface::LEGACY_PAYMENT_PRODUCTS[$payment->getPaymentProductId()]
+                ?? [])['group'] ?? ''
         );
     }
 

@@ -108,13 +108,15 @@ class CreditmemoOnlineService implements CreditmemoOnlineServiceInterface
         $incrementId = (string)$order->getIncrementId();
         $currencyCode = (string)$order->getOrderCurrencyCode();
 
-        $baseAmountToRefund = (float)$creditmemo->getBaseGrandTotal();
+        // Worldline captured the order in the order currency, so the refund is sent in it as well.
+        // The base amount only matches when the base currency equals the order currency.
+        $amountToRefund = (float)$creditmemo->getGrandTotal();
         if ($this->isSplitPayment($incrementId)) {
-            $this->refundSplitPayment($incrementId, $currencyCode, (int)$order->getStoreId(), $baseAmountToRefund);
+            $this->refundSplitPayment($incrementId, $currencyCode, (int)$order->getStoreId(), $amountToRefund);
         } else {
             $gateway = $payment->getMethodInstance();
             $gateway->setStore($order->getStoreId());
-            $gateway->refund($payment, $payment->formatAmount($baseAmountToRefund));
+            $gateway->refund($payment, $payment->formatAmount($amountToRefund));
         }
 
         $payment->addTransaction(TransactionInterface::TYPE_REFUND, $creditmemo, true);

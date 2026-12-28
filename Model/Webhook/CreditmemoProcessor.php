@@ -81,16 +81,17 @@ class CreditmemoProcessor implements ProcessorInterface
         }
         $refund = reset($refunds);
 
-        $leftToRefund = $refund->getAmount() - $amount;
+        $leftToRefund = (int)$refund->getAmount() - $amount;
 
         // handle partial payment
         if ($leftToRefund < 0) {
             $creditMemo = $this->refundProcessor->getCreditMemoById($refund->getCreditMemoId());
             $invoice = $creditMemo->getInvoice();
-            $leftToRefund = ($invoice->getBaseGrandTotal() - $creditMemo->getGrandTotal()) * 100;
+            // Both totals in the order currency: refund amounts are tracked in the order currency.
+            $leftToRefund = (int)round(($invoice->getGrandTotal() - $creditMemo->getGrandTotal()) * 100);
         }
 
-        $refund->setAmount((int) $leftToRefund);
+        $refund->setAmount($leftToRefund);
         $this->refundRequestRepository->save($refund);
 
         if ($leftToRefund !== 0) {

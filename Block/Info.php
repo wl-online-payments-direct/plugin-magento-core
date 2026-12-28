@@ -8,15 +8,11 @@ use Worldline\PaymentCore\Api\Config\GeneralSettingsConfigInterface;
 use Worldline\PaymentCore\Model\Order\CurrencyAmountNormalizer;
 use Worldline\PaymentCore\Model\Order\ValidatorPool\DiscrepancyValidator;
 use Worldline\PaymentCore\Model\OrderState\OrderStateHelper;
-use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Phrase;
 use Magento\Framework\Registry;
 use Magento\Framework\View\Element\Template\Context;
 use Magento\Payment\Model\MethodInterface;
-use OnlinePayments\Sdk\Domain\DataObject;
-use OnlinePayments\Sdk\Domain\PaymentDetailsResponse;
 use OnlinePayments\Sdk\Domain\PaymentResponse;
-use OnlinePayments\Sdk\Domain\RefundResponse;
 use Psr\Log\LoggerInterface;
 use Worldline\PaymentCore\Api\ClientProviderInterface;
 use Worldline\PaymentCore\Api\Data\PaymentInfoInterface;
@@ -24,6 +20,8 @@ use Worldline\PaymentCore\Api\Data\PaymentProductsDetailsInterface;
 use Worldline\PaymentCore\Api\InfoFormatterInterface;
 use Worldline\PaymentCore\Model\Config\WorldlineConfig;
 use Worldline\PaymentCore\Model\Transaction\PaymentInfoBuilder;
+use Worldline\PaymentCore\Model\Transaction\SplitPaymentInfoBuilder;
+use Worldline\PaymentCore\Model\Transaction\TransactionStatusInterface;
 use Worldline\PaymentCore\Api\Ui\PaymentIconsProviderInterface;
 
 /**
@@ -35,14 +33,17 @@ class Info extends MagentoInfo
 {
     public const MAX_HEIGHT = '25px';
 
-    private const STATUS_CODE_CAPTURED = 9;
-    private const STATUS_CODE_REFUNDED = 8;
-    private const STATUS_CODE_PENDING_REFUND = 81;
+    private const VOUCHER_ONLY_STANDARD_DISPLAY_PRODUCTS = [
+        PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_PRODUCT_ID,
+        PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_LEGACY_PRODUCT_ID,
+        PaymentProductsDetailsInterface::MEALVOUCHERS_PRODUCT_ID,
+    ];
 
-    private const STATUS_AMOUNT_MAP = [
-        self::STATUS_CODE_CAPTURED => 'captured',
-        self::STATUS_CODE_REFUNDED => 'refunded',
-        self::STATUS_CODE_PENDING_REFUND => 'pending_refund',
+    private const REFUND_OPERATION_STATUS_CODES = [
+        TransactionStatusInterface::REFUNDED_CODE,
+        TransactionStatusInterface::PENDING_REFUND_CODE,
+        TransactionStatusInterface::REFUND_UNCERTAIN_CODE,
+        TransactionStatusInterface::REFUND_REJECTED_CODE,
     ];
 
     /**
@@ -80,30 +81,7 @@ class Info extends MagentoInfo
      */
     private $paymentDetails;
 
-    /**
-     * @var array
-     */
-    private $splitPayments = [];
-
-    /**
-     * @var bool
-     */
-    private $isSplitPayment = false;
-
-    /**
-     * @var object|null
-     */
-    private $mainPaymentResponse;
-
-    /**
-     * @var int
-     */
-    private $totalSplitPaymentAmountCents = 0;
-
-    /**
-     * @var array|null
-     */
-    private $operationAnalysis;
+    private $splitPaymentParts;
 
     /**
      * @var LoggerInterface
@@ -136,6 +114,11 @@ class Info extends MagentoInfo
     private $orderStateHelper;
 
     /**
+     * @var SplitPaymentInfoBuilder
+     */
+    private $splitPaymentInfoBuilder;
+
+    /**
      * @SuppressWarnings(PHPMD.ExcessiveParameterList)
      * @SuppressWarnings(PHPMD.CouplingBetweenObjects)
      * @SuppressWarnings(PHPMD.TooManyFields)
@@ -153,6 +136,7 @@ class Info extends MagentoInfo
         DiscrepancyValidator $discrepancyValidator,
         CurrencyAmountNormalizer $currencyAmountNormalizer,
         OrderStateHelper $orderStateHelper,
+        SplitPaymentInfoBuilder $splitPaymentInfoBuilder,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -167,36 +151,23 @@ class Info extends MagentoInfo
         $this->discrepancyValidator = $discrepancyValidator;
         $this->currencyAmountNormalizer = $currencyAmountNormalizer;
         $this->orderStateHelper = $orderStateHelper;
+        $this->splitPaymentInfoBuilder = $splitPaymentInfoBuilder;
     }
 
     public function getTransactionInfo(): array
     {
-        $specificInformation = [];
-        $splitPaymentInfos = $this->getSplitPaymentsInformation();
-        if (!empty($splitPaymentInfos) &&
-            (
-                $this->getPaymentInformation()->getPaymentProductId() !==
-                PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_PRODUCT_ID &&
-                $this->getPaymentInformation()->getPaymentProductId() !==
-                PaymentProductsDetailsInterface::MEALVOUCHERS_PRODUCT_ID
-            )) {
-            $this->isSplitPayment = true;
-            foreach ($splitPaymentInfos as $splitPaymentInfo) {
-                $specificInformation[] = $this->infoFormatter->format($splitPaymentInfo);
-            }
+        $splitPaymentParts = $this->getSplitPaymentParts();
+        if (!$splitPaymentParts) {
+            return [$this->infoFormatter->format($this->getPaymentInformation())];
         }
-        $paymentInformation = $this->getPaymentInformation();
 
-        if ($this->isSplitPayment) {
-            $this->applyMainPaymentDetails($paymentInformation);
-            $analysis = $this->analyzeOperationsByMethod();
-            $cardData = $analysis['card'] ?? null;
-            if (!$cardData || $cardData['captured'] <= 0) {
-                return $specificInformation;
+        $specificInformation = [];
+        foreach ($splitPaymentParts as $splitPaymentPart) {
+            $specificInformation[] = $this->infoFormatter->format($splitPaymentPart);
+            if (!$this->isSplitPaymentProduct($splitPaymentPart->getPaymentProductId())) {
+                $this->applyMainPaymentPart($splitPaymentPart);
             }
-            $this->applyMainPaymentRefundData($paymentInformation);
         }
-        $specificInformation[] = $this->infoFormatter->format($this->getPaymentInformation());
 
         return $specificInformation;
     }
@@ -278,10 +249,11 @@ class Info extends MagentoInfo
         $paymentProductId = array_key_exists('paymentProductId', $paymentInformation)
             ? $paymentInformation['paymentProductId'] :
             $this->getPaymentInformation()->getPaymentProductId();
-        if ($paymentProductId
-            && !empty(PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$paymentProductId]['label'])
-        ) {
-            $methodUsed = PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$paymentProductId]['label'];
+        $paymentProduct = PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$paymentProductId]
+            ?? PaymentProductsDetailsInterface::LEGACY_PAYMENT_PRODUCTS[$paymentProductId]
+            ?? [];
+        if ($paymentProductId && !empty($paymentProduct['label'])) {
+            $methodUsed = $paymentProduct['label'];
         }
 
         return __('%1 with Worldline', $methodUsed)->render();
@@ -327,6 +299,14 @@ class Info extends MagentoInfo
         return $this->paymentIconProvider->getIconById($paymentProductId, $storeId);
     }
 
+    private function applyMainPaymentPart(PaymentInfoInterface $mainPaymentPart): void
+    {
+        $paymentInformation = $this->getPaymentInformation();
+        $paymentInformation->setPaymentProductId((int)$mainPaymentPart->getPaymentProductId());
+        $paymentInformation->setPaymentMethod($mainPaymentPart->getPaymentMethod());
+        $paymentInformation->setCardLastNumbers($mainPaymentPart->getCardLastNumbers());
+    }
+
     public function getPaymentInformation(): PaymentInfoInterface
     {
         if (null === $this->paymentInformation) {
@@ -341,35 +321,51 @@ class Info extends MagentoInfo
      */
     public function getSplitPaymentsInformation(): array
     {
+        return array_values(array_filter(
+            $this->getSplitPaymentParts(),
+            function (PaymentInfoInterface $splitPaymentPart): bool {
+                return $this->isSplitPaymentProduct($splitPaymentPart->getPaymentProductId());
+            }
+        ));
+    }
+
+    private function getSplitPaymentParts(): array
+    {
+        if ($this->splitPaymentParts !== null) {
+            return $this->splitPaymentParts;
+        }
+
+        $this->splitPaymentParts = [];
         $storeId = (int)$this->getInfo()->getOrder()->getStoreId();
 
         try {
             $this->loadPaymentDetails($storeId);
-            $splitPayments = $this->findSplitPayments($storeId);
-            if (empty($splitPayments)) {
-                return [];
+            $paymentGroups = $this->groupOperationsByPaymentProduct($storeId);
+            if (!$this->isSplitPayment($paymentGroups)) {
+                return $this->splitPaymentParts;
             }
 
-            $result = [];
-            $this->totalSplitPaymentAmountCents = 0;
-            foreach ($splitPayments as $splitPaymentData) {
-                $payment = $splitPaymentData['payment'];
-                $operationAmountCents = $splitPaymentData['operationAmount'];
-                $this->totalSplitPaymentAmountCents += $operationAmountCents;
-
-                $paymentInfo = $this->paymentInfoBuilder->buildSplitTransaction(
-                    $payment,
-                    $operationAmountCents
+            $splitProductParts = [];
+            $otherParts = [];
+            foreach ($paymentGroups as $productId => $paymentGroup) {
+                $splitPaymentPart = $this->splitPaymentInfoBuilder->buildSplitPaymentPart(
+                    $paymentGroup['payment'],
+                    $paymentGroup['operations']
                 );
-                $this->applySplitRefundData($paymentInfo, $operationAmountCents);
-                $result[] = $paymentInfo;
+                if ($this->isSplitPaymentProduct($productId)) {
+                    $splitProductParts[] = $splitPaymentPart;
+                } else {
+                    $otherParts[] = $splitPaymentPart;
+                }
             }
 
-            return $result;
-        } catch (\Exception $exception) {
+            $this->splitPaymentParts = array_merge($splitProductParts, $otherParts);
+        } catch (\Throwable $exception) {
             $this->logger->error($exception->getMessage());
-            return [];
+            $this->splitPaymentParts = [];
         }
+
+        return $this->splitPaymentParts;
     }
 
     /**
@@ -394,52 +390,83 @@ class Info extends MagentoInfo
             ->getPaymentDetails($paymentId);
     }
 
-    /**
-     * Find all split payments with specific product IDs.
-     *
-     * @param int $storeId
-     *
-     * @return array[] Each element contains 'payment' (PaymentResponse) and 'operationAmount' (int, cents)
-     */
-    private function findSplitPayments(int $storeId): array
+    private function groupOperationsByPaymentProduct(int $storeId): array
     {
-        $this->splitPayments = [];
-        $this->mainPaymentResponse = null;
+        $paymentGroups = [];
+        $unassignedOperations = [];
 
-        foreach ($this->paymentDetails->getOperations() as $paymentDetail) {
-            $payment = $this->safeGetPayment($storeId, $paymentDetail->getId());
-            if (!$payment) {
+        foreach ($this->paymentDetails->getOperations() ?: [] as $operation) {
+            if ($this->isRefundOperation($operation)) {
+                $unassignedOperations[] = $operation;
                 continue;
             }
 
-            $productId = $this->getPaymentProductId($payment);
-            if ($this->isSplitPaymentProduct($productId)
-                && $paymentDetail->getStatus() === 'CAPTURED'
-            ) {
-                $operationAmount = $productId === PaymentProductsDetailsInterface::ILLICADO_PRODUCT_ID
-                    ? (int) $paymentDetail->getAmountOfMoney()->getAmount()
-                    : $this->calculateNonIllicadoSplitAmount($payment);
-                $this->splitPayments[] = [
+            $payment = $this->safeGetPayment($storeId, (string)$operation->getId());
+            $productId = $payment instanceof PaymentResponse
+                ? $this->splitPaymentInfoBuilder->getPaymentProductId($payment)
+                : null;
+            if ($productId === null) {
+                $unassignedOperations[] = $operation;
+                continue;
+            }
+
+            if (!isset($paymentGroups[$productId])) {
+                $paymentGroups[$productId] = [
                     'payment' => $payment,
-                    'operationAmount' => $operationAmount,
+                    'paymentMethod' => (string)$operation->getPaymentMethod(),
+                    'operations' => [],
                 ];
-            } elseif (!$this->mainPaymentResponse) {
-                $this->mainPaymentResponse = $payment;
+            }
+
+            $paymentGroups[$productId]['operations'][] = $operation;
+        }
+
+        $paymentGroups = array_filter($paymentGroups, function (array $paymentGroup): bool {
+            return $this->hasSuccessfulOperation($paymentGroup);
+        });
+
+        foreach ($unassignedOperations as $operation) {
+            $productId = $this->findPaymentGroupByMethod($paymentGroups, (string)$operation->getPaymentMethod());
+            if ($productId !== null) {
+                $paymentGroups[$productId]['operations'][] = $operation;
             }
         }
 
-        return $this->splitPayments;
+        return $paymentGroups;
     }
 
-    /**
-     * Calculate split amount for non-Illicado products (Cheque Vacances, Mealvouchers).
-     */
-    private function calculateNonIllicadoSplitAmount($payment): int
+    private function hasSuccessfulOperation(array $paymentGroup): bool
     {
-        $operations = $this->paymentDetails->getOperations();
-        $lastOperation = end($operations);
-        return (int) ($payment->getPaymentOutput()->getAmountOfMoney()->getAmount() -
-            $lastOperation->getAmountOfMoney()->getAmount());
+        foreach ($paymentGroup['operations'] as $operation) {
+            if (!$this->splitPaymentInfoBuilder->isFailedPaymentOperation($operation)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function findPaymentGroupByMethod(array $paymentGroups, string $paymentMethod): ?int
+    {
+        $matchingProductIds = [];
+        foreach ($paymentGroups as $productId => $paymentGroup) {
+            if ($paymentGroup['paymentMethod'] === $paymentMethod) {
+                $matchingProductIds[] = (int)$productId;
+            }
+        }
+
+        return count($matchingProductIds) === 1 ? $matchingProductIds[0] : null;
+    }
+
+    private function isSplitPayment(array $paymentGroups): bool
+    {
+        $productIds = array_map('intval', array_keys($paymentGroups));
+        if (!array_intersect($productIds, PaymentProductsDetailsInterface::SPLIT_PAYMENT_PRODUCTS)) {
+            return false;
+        }
+
+        return count($productIds) > 1
+            || !in_array($productIds[0], self::VOUCHER_ONLY_STANDARD_DISPLAY_PRODUCTS, true);
     }
 
     /**
@@ -464,166 +491,25 @@ class Info extends MagentoInfo
     }
 
     /**
-     * Extract the product ID from a payment.
+     * Refund operations are listed among the payment's operations, but their ids are not payment ids:
+     * GET /payments/{id} returns 404 UNKNOWN_PAYMENT_ID for them, so they must not be looked up.
+     *
+     * @param object $operation
+     *
+     * @return bool
      */
-    private function getPaymentProductId($payment): ?int
+    private function isRefundOperation($operation): bool
     {
-        $output = $this->getOutput($payment);
-        $redirectOutput = $output ? $output->getRedirectPaymentMethodSpecificOutput() : null;
-        return $redirectOutput ? $redirectOutput->getPaymentProductId() : null;
+        $statusOutput = $operation->getStatusOutput();
+        $statusCode = $statusOutput ? (int)$statusOutput->getStatusCode() : null;
+
+        return in_array($statusCode, self::REFUND_OPERATION_STATUS_CODES, true)
+            || strpos((string)$operation->getStatus(), 'REFUND') === 0;
     }
 
-    private function applyMainPaymentDetails(PaymentInfoInterface $paymentInformation): void
-    {
-        if (!$this->mainPaymentResponse) {
-            return;
-        }
-
-        $output = $this->getOutput($this->mainPaymentResponse);
-
-        $cardOutput = $output->getCardPaymentMethodSpecificOutput();
-        if ($cardOutput) {
-            $paymentInformation->setPaymentProductId($cardOutput->getPaymentProductId());
-            $paymentInformation->setPaymentMethod(
-                PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$cardOutput->getPaymentProductId()]['group'] ?? ''
-            );
-            if ($cardOutput->getCard()) {
-                $paymentInformation->setCardLastNumbers(trim($cardOutput->getCard()->getCardNumber(), '*'));
-            }
-
-            return;
-        }
-
-        $redirectOutput = $output->getRedirectPaymentMethodSpecificOutput();
-        if ($redirectOutput) {
-            $paymentInformation->setPaymentProductId($redirectOutput->getPaymentProductId());
-            $paymentInformation->setPaymentMethod(
-                PaymentProductsDetailsInterface::PAYMENT_PRODUCTS[$redirectOutput->getPaymentProductId()]['group'] ?? ''
-            );
-        }
-    }
-
-    private function analyzeOperationsByMethod(): array
-    {
-        if ($this->operationAnalysis !== null) {
-            return $this->operationAnalysis;
-        }
-
-        $this->operationAnalysis = [];
-
-        if (!$this->paymentDetails || !$this->paymentDetails->getOperations()) {
-            return $this->operationAnalysis;
-        }
-
-        foreach ($this->paymentDetails->getOperations() as $operation) {
-            $method = $operation->getPaymentMethod();
-            $key = self::STATUS_AMOUNT_MAP[(int) $operation->getStatusOutput()->getStatusCode()] ?? null;
-            if (!$method || !$key) {
-                continue;
-            }
-
-            if (!isset($this->operationAnalysis[$method])) {
-                $this->operationAnalysis[$method] = ['captured' => 0, 'refunded' => 0, 'pending_refund' => 0];
-            }
-
-            $this->operationAnalysis[$method][$key] += (int) $operation->getAmountOfMoney()->getAmount();
-        }
-
-        return $this->operationAnalysis;
-    }
-
-    private function applySplitRefundData(PaymentInfoInterface $paymentInfo, int $capturedAmountCents): void
-    {
-        $analysis = $this->analyzeOperationsByMethod();
-        $redirectData = $analysis['redirect'] ?? null;
-        if (!$redirectData || $redirectData['captured'] <= 0) {
-            return;
-        }
-
-        $currency = $paymentInfo->getCurrency();
-        $ratio = $capturedAmountCents / $redirectData['captured'];
-
-        $refunded = (int) round($redirectData['refunded'] * $ratio);
-        $pendingRefund = (int) round($redirectData['pending_refund'] * $ratio);
-
-        if ($refunded >= $capturedAmountCents) {
-            $paymentInfo->setStatus('REFUNDED');
-            $paymentInfo->setStatusCode(self::STATUS_CODE_REFUNDED);
-        } elseif ($pendingRefund > 0) {
-            $paymentInfo->setStatus('PENDING_REFUND');
-            $paymentInfo->setStatusCode(self::STATUS_CODE_PENDING_REFUND);
-        }
-
-        if ($refunded > 0) {
-            $paymentInfo->setRefundedAmount(
-                $this->paymentInfoBuilder->getFormattedSplitPaymentAmount($refunded, $currency)
-            );
-        }
-
-        $available = $capturedAmountCents - $refunded - $pendingRefund;
-        if ($available > 0) {
-            $paymentInfo->setAmountAvailableForRefund(
-                $this->paymentInfoBuilder->getFormattedSplitPaymentAmount($available, $currency)
-            );
-        }
-    }
-
-    private function applyMainPaymentRefundData(PaymentInfoInterface $paymentInformation): void
-    {
-        $analysis = $this->analyzeOperationsByMethod();
-        $cardData = $analysis['card'] ?? null;
-        if (!$cardData) {
-            $formattedSplitPaymentAmount = $this->paymentInfoBuilder->
-            getFormattedSplitPaymentAmount($this->totalSplitPaymentAmountCents, $paymentInformation->getCurrency());
-            $remainingAmount = $paymentInformation->getAuthorizedAmount() - $formattedSplitPaymentAmount;
-            if ($remainingAmount > 0) {
-                $paymentInformation->setAuthorizedAmount($remainingAmount);
-            }
-            return;
-        }
-
-        $currency = $paymentInformation->getCurrency();
-
-        $paymentInformation->setAuthorizedAmount(
-            $this->paymentInfoBuilder->getFormattedSplitPaymentAmount($cardData['captured'], $currency)
-        );
-
-        if ($cardData['refunded'] >= $cardData['captured'] && $cardData['captured'] > 0) {
-            $paymentInformation->setStatus('REFUNDED');
-            $paymentInformation->setStatusCode(8);
-        } elseif ($cardData['pending_refund'] > 0) {
-            $paymentInformation->setStatus('PENDING_REFUND');
-            $paymentInformation->setStatusCode(81);
-        }
-
-        if ($cardData['refunded'] > 0) {
-            $paymentInformation->setRefundedAmount(
-                $this->paymentInfoBuilder->getFormattedSplitPaymentAmount($cardData['refunded'], $currency)
-            );
-        } else {
-            $paymentInformation->setRefundedAmount(0);
-        }
-
-        $available = $cardData['captured'] - $cardData['refunded'] - $cardData['pending_refund'];
-        if ($available > 0) {
-            $paymentInformation->setAmountAvailableForRefund(
-                $this->paymentInfoBuilder->getFormattedSplitPaymentAmount($available, $currency)
-            );
-        } else {
-            $paymentInformation->setAmountAvailableForRefund(0);
-        }
-    }
-
-    /**
-     * Check if a product ID is one of the split payment product types.
-     */
     private function isSplitPaymentProduct(?int $productId): bool
     {
-        return in_array($productId, [
-            PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_PRODUCT_ID,
-            PaymentProductsDetailsInterface::MEALVOUCHERS_PRODUCT_ID,
-            PaymentProductsDetailsInterface::ILLICADO_PRODUCT_ID,
-        ], true);
+        return in_array($productId, PaymentProductsDetailsInterface::SPLIT_PAYMENT_PRODUCTS, true);
     }
 
     public function getMethod(): MethodInterface
@@ -635,28 +521,5 @@ class Info extends MagentoInfo
     {
         $this->setTemplate('Worldline_PaymentCore::info/pdf/worldline_payment.phtml');
         return $this->toHtml();
-    }
-
-    /**
-     * @param DataObject $response
-     *
-     * @return DataObject
-     */
-    private function getOutput(DataObject $response): DataObject
-    {
-        $output = null;
-        if ($response instanceof PaymentResponse || $response instanceof PaymentDetailsResponse) {
-            $output = $response->getPaymentOutput();
-        }
-
-        if ($response instanceof RefundResponse) {
-            $output = $response->getRefundOutput();
-        }
-
-        if (!$output) {
-            throw new LocalizedException(__('Invalid output model'));
-        }
-
-        return $output;
     }
 }

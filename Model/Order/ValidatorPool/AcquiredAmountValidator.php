@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace Worldline\PaymentCore\Model\Order\ValidatorPool;
 
 use Magento\Framework\Exception\LocalizedException;
+use OnlinePayments\Sdk\Domain\PaymentDetailsResponse;
+use Worldline\PaymentCore\Api\Data\PaymentProductsDetailsInterface;
 use Worldline\PaymentCore\Api\Payment\PaymentIdFormatterInterface;
 use Worldline\PaymentCore\Api\Service\GetPaymentDetailsServiceInterface;
 use Worldline\PaymentCore\Model\Order\CanPlaceContext;
@@ -45,6 +47,7 @@ class AcquiredAmountValidator implements PlaceOrderValidatorInterface
             || $paymentOutput->getSurchargeSpecificOutput()
             || $paymentOutput->getSepaDirectDebitPaymentMethodSpecificOutput()
             || $response->getStatusOutput()->getStatusCode() === TransactionStatusInterface::CAPTURE_REQUESTED
+            || $this->isAuthorizedCvcoPayment($response)
         ) {
             return;
         }
@@ -52,5 +55,16 @@ class AcquiredAmountValidator implements PlaceOrderValidatorInterface
         if ($paymentOutput->getAcquiredAmount()->getAmount() !== $paymentOutput->getAmountOfMoney()->getAmount()) {
             throw new LocalizedException(__('Acquired amount is not reached'));
         }
+    }
+
+    private function isAuthorizedCvcoPayment(PaymentDetailsResponse $response): bool
+    {
+        $redirectOutput = $response->getPaymentOutput()->getRedirectPaymentMethodSpecificOutput();
+
+        return $redirectOutput
+            && (int)$redirectOutput->getPaymentProductId()
+                === PaymentProductsDetailsInterface::CHEQUE_VACANCES_CONNECT_PRODUCT_ID
+            && (int)$response->getStatusOutput()->getStatusCode() === TransactionStatusInterface::PENDING_CAPTURE_CODE
+            && !$response->getPaymentOutput()->getAcquiredAmount()->getAmount();
     }
 }

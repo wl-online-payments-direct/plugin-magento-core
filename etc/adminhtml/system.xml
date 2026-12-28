@@ -3,11 +3,11 @@
         xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
     <system>
         <tab id="worldline" translate="label" sortOrder="100">
-            <label>Worldline Online Payments</label>
+            <label>Worldline GoPay</label>
         </tab>
         <section id="payment">
             <group id="worldline" translate="label" type="text" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="1">
-                <label>Worldline Online Payments</label>
+                <label>Worldline GoPay</label>
                 <field id="payments_info" translate="label comment" type="text" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1">
                     <frontend_model>Worldline\PaymentCore\Block\Adminhtml\System\Config\Payments</frontend_model>
                 </field>

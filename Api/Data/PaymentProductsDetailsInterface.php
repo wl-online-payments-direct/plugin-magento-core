@@ -38,10 +38,19 @@ interface PaymentProductsDetailsInterface
     public const KLARNA_DIRECT_TRANSFER_PRODUCT_ID = 3305;
     public const BIZUM_PRODUCT_ID = 5001;
     public const CPAY_PRODUCT_ID = 5100;
-    public const ONEY_3X_4X_PRODUCT_ID = 5110;
+    public const ONEY_3X_PRODUCT_ID = 5146;
+    public const ONEY_4X_PRODUCT_ID = 5147;
+    public const ONEY_3X_4X_PRODUCT_ID = 5148;
+    /**
+     * Oney 3x-4x before 5148. Deprecated: kept only for existing orders and to keep it off the Hosted Checkout page.
+     */
+    public const ONEY_3X_4X_LEGACY_PRODUCT_ID = 5110;
+    public const ONEY_3X_LEGACY_PRODUCT_ID = 5111;
+    public const ONEY_4X_LEGACY_PRODUCT_ID = 5112;
     public const ONEY_FINANCEMENT_LONG_PRODUCT_ID = 5125;
     public const MEALVOUCHERS_PRODUCT_ID = 5402;
-    public const CHEQUE_VACANCES_CONNECT_PRODUCT_ID = 5403;
+    public const CHEQUE_VACANCES_CONNECT_PRODUCT_ID = 5412;
+    public const CHEQUE_VACANCES_CONNECT_LEGACY_PRODUCT_ID = 5403;
     public const WECHAT_PAY_PRODUCT_ID = 5404;
     public const ALIPAY_PLUS_PRODUCT_ID = 5405;
     public const EPS_PRODUCT_ID = 5406;
@@ -54,8 +63,16 @@ interface PaymentProductsDetailsInterface
     public const INTERSOLVE_AKTIESPORT_E_GIFTCARD_PRODUCT_ID = 5701;
     public const INTERSOLVE_AKTIESPORT_PRODUCT_ID = 5702;
     public const MB_WAY_PRODUCT_ID = 5908;
+    public const BLIK_PRODUCT_ID = 3204;
     public const PLEDG_PRODUCT_ID = 5300;
     public const LINXO_CONNECT_PRODUCT_ID = 5003;
+
+    public const SPLIT_PAYMENT_PRODUCTS = [
+        self::CHEQUE_VACANCES_CONNECT_PRODUCT_ID,
+        self::CHEQUE_VACANCES_CONNECT_LEGACY_PRODUCT_ID,
+        self::MEALVOUCHERS_PRODUCT_ID,
+        self::ILLICADO_PRODUCT_ID,
+    ];
 
     public const PAYMENT_GROUP_MOBILE = 'Mobile';
     public const PAYMENT_GROUP_CARD = 'Cards (debit & credit)';
@@ -193,6 +210,14 @@ interface PaymentProductsDetailsInterface
             'group' => self::PAYMENT_GROUP_INSTALMENT,
             'label' => 'Oney 3x-4x'
         ],
+        self::ONEY_3X_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_INSTALMENT,
+            'label' => 'Oney 3x'
+        ],
+        self::ONEY_4X_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_INSTALMENT,
+            'label' => 'Oney 4x'
+        ],
         self::ONEY_FINANCEMENT_LONG_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_INSTALMENT,
             'label' => 'Oney Financement Long'
@@ -203,7 +228,7 @@ interface PaymentProductsDetailsInterface
         ],
         self::CHEQUE_VACANCES_CONNECT_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_PREPAID,
-            'label' => 'Cheque Vacances Connect'
+            'label' => 'Chèque-Vacances Connect'
         ],
         self::MULTIBANCO_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_POSTPAID,
@@ -252,6 +277,29 @@ interface PaymentProductsDetailsInterface
         self::MB_WAY_PRODUCT_ID => [
             'group' => self::PAYMENT_GROUP_E_WALLET,
             'label' => 'MB Way'
+        ],
+        self::BLIK_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_MOBILE,
+            'label' => 'BLIK'
+        ]
+    ];
+
+    public const LEGACY_PAYMENT_PRODUCTS = [
+        self::CHEQUE_VACANCES_CONNECT_LEGACY_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_PREPAID,
+            'label' => 'Chèque-Vacances Connect'
+        ],
+        self::ONEY_3X_4X_LEGACY_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_INSTALMENT,
+            'label' => 'Oney 3x-4x'
+        ],
+        self::ONEY_3X_LEGACY_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_INSTALMENT,
+            'label' => 'Oney 3x'
+        ],
+        self::ONEY_4X_LEGACY_PRODUCT_ID => [
+            'group' => self::PAYMENT_GROUP_INSTALMENT,
+            'label' => 'Oney 4x'
         ]
     ];
 }
